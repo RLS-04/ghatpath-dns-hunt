@@ -49,14 +49,35 @@ def parse_hq_line(line: str) -> Optional[dict]:
 def parse_depot_line(line: str) -> Optional[dict]:
     """Parse one line of logs/dns-depots.log.gz. Returns None for a damaged line.
 
-    TODO:
-    - The timestamp has no time zone. Read LOG-FORMATS.md and attach the right one,
-      so that the returned "ts" is timezone-aware and compares correctly with HQ records.
-    - Fields after the timestamp are key=value pairs.
-    - The answers are not logged: use "answers": [] and add "ancount": <int>.
-    - A line with a missing or empty field is damaged: return None.
+    The depot appliance logs local time (IST, UTC+05:30) with no zone marker
+    (LOG-FORMATS.md), so we attach IST to the timestamp. Fields after the
+    timestamp are key=value pairs; the answers themselves are not logged.
+    A line with a missing or empty required field is damaged -> None.
     """
-    raise NotImplementedError("parse_depot_line")
+    try:
+        words = line.split()
+        if len(words) < 3 or not words[2].startswith("client="):
+            return None
+        ts = datetime.strptime(words[0] + " " + words[1], "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=IST)
+        values: dict[str, str] = {}
+        for w in words[2:]:
+            if "=" not in w:
+                return None
+            k, v = w.split("=", 1)
+            values[k] = v
+        client = values.get("client", "")
+        qtype = values.get("qtype", "")
+        qname = values.get("qname", "")
+        rcode = values.get("rcode", "")
+        ancount = values.get("ancount", "")
+        resp_len = values.get("resp_len", "")
+        if not (client and qtype and qname and rcode and ancount and resp_len):
+            return None
+        return {"ts": ts, "client": client, "qname": qname, "qtype": qtype,
+                "rcode": rcode, "answers": [], "resp_len": int(resp_len),
+                "ancount": int(ancount), "source": "depot"}
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 def read_log(path, parser: Callable[[str], Optional[dict]]) -> tuple[list[dict], int]:
@@ -76,12 +97,9 @@ def read_log(path, parser: Callable[[str], Optional[dict]]) -> tuple[list[dict],
 
 
 def normalise_qname(qname: str) -> str:
-    """TODO: return the name in the form you will use for counting.
-
-    DNS names are not case-sensitive, and a trailing dot means the same name.
-    'Api.Ghatpath.Example.' and 'api.ghatpath.example' must give the same result.
-    """
-    raise NotImplementedError("normalise_qname")
+    """Lower-case the name and drop the trailing dot, so counting groups the
+    same name together: 'Api.Ghatpath.Example.' -> 'api.ghatpath.example'."""
+    return qname.strip().rstrip(".").lower()
 
 
 def registered_domain(qname: str) -> str:
@@ -120,10 +138,17 @@ class Leases:
                 self.leases.setdefault(r["ip"], []).append((s, e, r["hostname"]))
 
     def host_at(self, ip: str, ts: datetime) -> Optional[str]:
-        """TODO: return the hostname that held `ip` at time `ts`, or None.
+        """Return the hostname that held `ip` at time `ts`, or None.
 
-        - Fixed addresses (servers, printers, kiosks, CCTV recorders) come from assets.csv.
-        - Other addresses: find the lease interval with start <= ts < end.
-        - `ts` is timezone-aware; the lease times are UTC.
+        - Fixed addresses (servers, printers, kiosks, CCTV recorders) come from
+          assets.csv and are valid at any time.
+        - DHCP addresses: find the lease interval with start <= ts < end.
+          Both the query time and the lease times are compared in UTC
+          (`ts` is timezone-aware, so datetime comparison handles the zones).
         """
-        raise NotImplementedError("Leases.host_at")
+        if ip in self.static:
+            return self.static[ip]
+        for start, end, hostname in self.leases.get(ip, []):
+            if start <= ts < end:
+                return hostname
+        return None

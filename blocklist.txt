@@ -1,0 +1,13 @@
+# Block at both resolvers - hunt 16-22 Nov 2026 (all fictional .example names).
+# BGM-CTR-02 beacon C2 (H-01)
+cdn-mirror-sync.example
+# HQ-SRV-RPT01 exfiltration tunnel (H-10)
+cloudsync-backup.example
+# HQ-LT-ACC07 DGA C2 domains, one per day (H-07, H-08, H-09)
+bzd4oepvbncride.example
+vxecauqwrzert.example
+ijskfrgluefp.example
+# infection vectors / phishing (H-13, H-14, H-15)
+invoice-viewer-pro.example
+ghatpaht-refunds.example
+quickfile-share.example
